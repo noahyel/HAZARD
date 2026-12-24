@@ -78,11 +78,22 @@ button.go{background:var(--org);border-color:var(--org);color:#111;font-weight:7
 #box .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .mini{display:flex;flex-wrap:wrap;gap:3px;margin:3px 0 10px}
 .mini svg{width:30px;height:42px}
+.hrow{flex-basis:100%;display:flex;justify-content:flex-end;gap:6px}
+.hrow button{white-space:nowrap}
+@media(max-width:374px){header .hrow button{font-size:12px;padding:6px}}
+#box .qref{margin:-16px;font-size:14px;line-height:1.4}
+#box .qref h2{margin:0;padding:11px 8px;background:var(--org);color:#111;text-align:center;font-size:18px}
+#box .qref h3,#box .qref h4{margin:0;padding:5px 12px;background:#33504b;color:var(--org);font-size:14px;letter-spacing:0;text-transform:none;border:0;border-bottom:2px solid var(--bg)}
+#box .qref h4{padding-left:22px;color:var(--ink)}
+#box .qref p{margin:0;padding:7px 12px 9px;background:var(--bg)}
+#box .qref p.in{padding-left:34px}
+#box .qref p.foot{font-style:italic;text-align:center;color:var(--dim)}
+#box .qref .row{margin:0;padding:10px 12px;justify-content:center}
 </style>
 </head>
 <body>
 <div id="app">
-  <header><h1>HAZARD</h1><button id="optBtn">⚙ Options</button><button id="rulesBtn">Rules</button><button id="newBtn">New game</button></header>
+  <header><h1>HAZARD</h1><button id="optBtn">⚙ Options</button><div class="hrow"><button id="rulesBtn">Rulebook</button><button id="refBtn">Rules Reference</button><button id="newBtn">New game</button></div></header>
   <div id="opps"></div>
   <div id="table"></div>
   <div id="status" aria-live="polite"></div>
@@ -607,11 +618,12 @@ function menu(){
   const p=loadSkill();
   const level=O.difficulty!=="dynamic"?`Difficulty is set to <b>${O.difficulty}</b>.`:p?`Opponents will match your last game: <b>${tier(p.s)}</b>.`:"Your first game is at a middle level. Later games match how you play.";
   const start=O.players==="ask"?`<button class="go" data-n="3">3 players</button><button class="go" data-n="4">4 players</button>`:`<button class="go" data-n="${O.players}">Start ${O.players}-player game</button>`;
-  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${GOAL} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="row">${start}<button id="mopt">Options</button><button id="r2">Rules</button>${G?'<button id="keep">Keep playing</button>':""}</div>`);
+  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${GOAL} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="row">${start}<button id="mopt">Options</button><button id="r2">Rulebook</button><button id="r3">Rules Reference</button>${G?'<button id="keep">Keep playing</button>':""}</div>`);
   if(G)$("keep").onclick=closeModal;
   $("box").querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>{closeModal();newGame(+b.dataset.n)});
   $("mopt").onclick=e=>{e.stopPropagation();options_(menu)};
   $("r2").onclick=()=>rules(menu);
+  $("r3").onclick=()=>quickRef();
 }
 function options_(back){
   const row=(title,note,ctl)=>`<div class="opt"><div>${title}${note?`<small>${note}</small>`:""}</div>${ctl}</div>`;
@@ -711,12 +723,20 @@ function rules(back){
   $("closeTop").onclick=$("close").onclick;
   $("box").scrollTop=0;
 }
+function quickRef(){
+  const was=$("modal").style.display==="flex";
+  const keep=was?[...$("box").childNodes]:null;
+  modal(`<div class="qref"><h2>HAZARD Quick Reference Guide</h2><h3>Goal:</h3><p>Empty hand to win. Winner gets 1 point per card in opponents' hands. First to 40 points wins.</p><h3>Setup:</h3><p>13 Spades = Hazard Pile (face down). Remaining cards = Draw Pile. Each player is dealt 7 cards. Flip top card to start Discard Pile. (Face card start = no attack).</p><h3>On Your Turn (Play if able):</h3><h4>Normal Play:</h4><p class="in">Match suit/rank. Can't play? Draw 1 and play it if you can; otherwise end turn.</p><h4>Clean Face Cards Initiate an Attack:</h4><p class="in">Give top card of Hazard Pile to any opponent (can't target last turn's victim). If the round-winning card is a Face Card, the attack does not resolve.</p><h4>Discard Trade:</h4><p class="in">Can you match the rank of top Discard with Hazard in hand? Add top Discard to hand &amp; play a matching Hazard. Turn ends and a Rank Challenge starts. Not allowed during a Rank Challenge.</p><h4>Rank Challenges:</h4><p class="in">Tie/exceed Hazard rank with Clean Card (Ace = High). If Ace is the challenge, any Clean Card clears it. Must clear the Challenge if able. If you can't, draw 1. If it clears, you must play it. Otherwise, the turn ends and the Challenge passes on.</p><h4>Wild Phase:</h4><p class="in">If Rank Challenge loops to initiator: play any Clean Card. If unable, draw 1. If Clean, play to clear; otherwise, next player has Wild Phase.</p><h4>Late Game (Draw Pile Empty):</h4><p class="in">After a turn in which you made a play, you may put 1 Hazard on the bottom of the Hazard Pile. This lasts the rest of the round.</p><h4>Meltdown:</h4><p class="in">Can't play and need to draw, but the Draw Pile is empty? Shuffle Discards (except top) into Draw Pile. Draw 3. Must play if able (standard or Wild). Otherwise, end turn.</p><h4>Stalemate:</h4><p class="in">All pass? Flip top of Draw Pile to Discard Pile. If the Draw Pile is empty, shuffle the whole Discard Pile into a new one, then flip the top card.</p><p class="foot">For full text and edge-cases, refer to the main rulebook</p><div class="row"><button class="go" id="close">Back</button></div></div>`);
+  $("close").onclick=()=>{if(keep){$("box").replaceChildren(...keep)}else closeModal()};
+  $("box").scrollTop=0;
+}
 document.addEventListener("pointerdown",unlockAudio);
 document.addEventListener("click",e=>{
   unlockAudio();
   const b=e.target.closest("button");if(!b)return;
   if(b.id==="optBtn")return options_();
   if(b.id==="rulesBtn")return rules();
+  if(b.id==="refBtn")return quickRef();
   if(b.id==="newBtn"){saveSkill();return menu()}
   if(!pending)return;
   let o;
