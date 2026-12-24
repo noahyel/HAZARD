@@ -56,6 +56,8 @@ button.go{background:var(--org);border-color:var(--org);color:#111;font-weight:7
 #box h3{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--org);margin:16px 0 0;padding-bottom:4px;border-bottom:2px solid #47605b}
 .sub{margin-left:12px;padding-left:12px;border-left:3px solid #47605b}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;border:1px solid #000;vertical-align:-1px}
+.rulebook h4{margin:8px 0 6px}
+.rulebook .row{margin:0 0 8px}
 .sw{flex:none;width:52px;height:30px;border-radius:15px;padding:0;position:relative;background:#47605b}
 .sw:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}
 .sw[aria-checked=true]{background:var(--org);border-color:var(--org)}
@@ -652,17 +654,62 @@ function options_(back){
 function rules(back){
   const was=$("modal").style.display==="flex"?$("box").cloneNode(true):null;
   const keep=was?[...$("box").childNodes]:null;
-  modal(`<h2>Rules</h2><ul>
-<li><b>Deal:</b> 7 cards each from Clubs, Diamonds and Hearts. The 13 Spades form the Hazard Pile.</li>
-<li><b>Play:</b> match the suit or rank of the discard. If you can't, draw 1 and play it if it fits.</li>
-<li><b>Attack:</b> a J, Q or K gives an opponent the top hazard card. No one can be targeted on back-to-back turns. A winning face card doesn't attack.</li>
-<li><b>Discard Trade:</b> if a Spade you hold matches the discard's rank, swap them. This starts a Rank Challenge.</li>
-<li><b>Rank Challenge:</b> play that rank or higher (Aces high; any card beats an Ace).</li>
-<li><b>Wild Phase:</b> if the challenge goes all the way around, any Clean Card clears it.</li>
-<li><b>Empty Draw Pile:</b> after a valid play you may Reload one Spade under the Hazard Pile. Needing to draw causes a Meltdown Reset, and you draw 3.</li>
-<li><b>Stalemate:</b> if everyone passes, a new card is turned up.</li>
-<li><b>Score:</b> the round winner gets 1 point per card left in other hands. First to ${G?G.goal:GOAL} wins.</li></ul><div class="row"><button class="go" id="close">Back</button></div>`);
+  modal(`<div class="rulebook">
+<div class="row"><button id="closeTop">Back</button></div>
+<h2>Hazard</h2>
+<h4>A High-Stakes Card Game of Evasion and Sabotage</h4>
+<p><b>Players:</b> 3-4 <b>Object of the Game:</b> Be the first player to completely empty your hand of all cards.</p>
+<h3>1. Setup</h3>
+<ul>
+<li><b>The Dealer:</b> Choose a dealer for the first round. For each subsequent round, the role of dealer passes clockwise to the player immediately to the left.</li>
+<li><b>The Hazard Pile:</b> Remove all 13 Spades from the deck. Shuffle them together face-down and place them to the side to form the Hazard Pile.</li>
+<li><b>The Draw &amp; Discard Piles:</b> Shuffle the remaining 39 Clean Cards (Clubs, Diamonds, Hearts). The dealer deals 7 cards face-down to each player. Place the remaining deck face-down in the center of the table to form the Draw Pile. Turn the top card of the Draw Pile face-up to begin the Discard Pile. If the initial face-up card is a Jack, Queen, or King, it is treated as a standard, non-attacking match card for the first player's turn.</li>
+</ul>
+<h3>2. Standard Turn Structure</h3>
+<p>Play proceeds clockwise, beginning with the player to the left of the dealer.</p>
+<h4>I. Normal Play</h4>
+<p>A legal play is any Clean Card that matches the top card of the Discard Pile by <b>suit or rank</b>. A player must make a legal play if able. If no play can be made, they draw 1 card from the Draw Pile; if the drawn card creates a legal play, it must be played. Otherwise, the turn ends.</p>
+<p><i>A Discard Trade (see Section 3) is mechanically a variant of Normal Play — if a player is able to execute one, they may choose to do so instead of, or in place of, another legal play.</i></p>
+<h4>II. Attacking with Face Cards</h4>
+<p>Playing a Clean Jack, Queen, or King triggers an attack action, regardless of whether it was played as a standard match, to clear a Rank Challenge, or to clear a Wild Phase. The active player selects one opponent to add the top card of the Hazard Pile to their hand.</p>
+<ul>
+<li><b>Target Immunity Restriction:</b> A player cannot target an opponent who was targeted by an attack on the turn immediately before.</li>
+<li><b>Winning Restriction:</b> If the round-winning card is a Clean Jack, Queen, or King, the associated attack action does not resolve.</li>
+<li><b>Empty Hazard Pile:</b> If the Hazard Pile is empty when a Jack, Queen, or King is played, the attack has no effect. The card is still played as a legal match, and play simply continues to the next player as though no attack had been triggered.</li>
+</ul>
+<h3>3. Handling Hazard Cards (Spades)</h3>
+<p>Hazard Cards cannot be discarded using standard suit or rank matching rules. They can only be removed from a player's hand via the following special mechanics:</p>
+<ul>
+<li><b>The Discard Trade:</b> If the top card of the Discard Pile matches the exact rank of a Hazard Card held in a player's hand, that player may execute a Discard Trade. The player adds the top card of the Discard Pile into their hand, places their matching Hazard Card face-up on top of the pile, and their turn ends. This action — and only this action — initiates a Rank Challenge for the next player.</li>
+<li><b>The Rank Challenge:</b> When a Hazard Card is traded onto the pile, its suit is considered dead. The next player must attempt to tie or exceed the rank of that Hazard Card using a Clean Card. Answering the challenge takes precedence over all other actions; players cannot execute a Discard Trade while a Rank Challenge is active against them.
+<ul>
+<li><b>Non-Trade Hazard Cards:</b> A Rank Challenge can only be initiated by a player choosing to execute a Discard Trade. If a game mechanic outside of a Discard Trade (such as the Stalemate Breaker or a Contained Meltdown) ever causes a Hazard Card to land face-up on top of the Discard Pile, it does not create a Rank Challenge. Instead, treat it as an ordinary card with its printed rank and a wild suit — any Clean Card may be played on top of it, matching by suit automatically.</li>
+<li><b>The Ace Rule:</b> Aces are high. If an Ace is the active challenge card on the pile, any Clean Card successfully clears it.</li>
+<li><b>Challenge Resolution:</b> If a player can clear the challenge, they must. If no play can be made, they draw 1 card from the Draw Pile; if the drawn card clears the challenge, it must be played. Otherwise, the turn ends, and the unresolved Rank Challenge passes to the next player.</li>
+</ul></li>
+<li><b>The Wild Phase:</b> If a Rank Challenge passes completely around the table without being successfully answered and returns to the player who initiated it, the challenge terminates and the pile enters the Wild Phase. The active player may drop any Clean Card of their choice directly on top of the Hazard Card to clear the pile and reset standard play. If unable, they must draw 1 card from the Draw Pile; if that card is a Clean Card, it may be played to clear the pile. Otherwise, the turn ends and the Wild Phase opportunity passes clockwise to the next player.</li>
+</ul>
+<h3>4. Containment Protocols (Empty Draw Pile)</h3>
+<p>After the main Draw Pile has been completely depleted, Containment Protocols are activated for the rest of the round, unlocking the following operational mechanics:</p>
+<ul>
+<li><b>Reload:</b> At the conclusion of any turn on which a player made a valid play — a standard match, a Discard Trade, clearing a Rank Challenge, or clearing a Wild Phase — they may choose to execute a Reload by placing 1 Hazard Card from their hand face-down at the bottom of the separate Hazard Pile. The only turns that do not qualify are ones where the player was unable to play at all, even after drawing. This option is also permanently unlocked for the remainder of the round if either a player-triggered Meltdown Reset or a systemic Contained Meltdown occurs. A Reload must be executed immediately at the conclusion of the qualifying turn; if a player declines or forgets, the opportunity is forfeited once the next player has taken an action.</li>
+<li><b>Meltdown Reset:</b> If a player has no legal plays available and needs to draw a card for any mechanical reason while the Draw Pile is empty, they execute a Meltdown Reset by shuffling the face-up Discard Pile (except the top card) to form a fresh face-down Draw Pile. The player who initiated the Meltdown Reset draws 3 cards from the new Draw Pile instead of the standard 1. If they can make a single legal play (or drop any Clean Card if a Wild Phase is active), they must; otherwise, the turn ends.</li>
+</ul>
+<h3>5. Stalemates and Resets</h3>
+<ul>
+<li><b>Stalemate Breaker:</b> If an entire round passes and every player consecutively draws and passes without making a legal play, the Stalemate Breaker is triggered by turning the top card of the Draw Pile face-up onto the Discard Pile. Standard play then resumes.</li>
+<li><b>Contained Meltdown:</b> If the stalemate can't be broken because the Draw Pile is empty, a Contained Meltdown occurs: the entire Discard Pile is shuffled and placed face-down to form a new Draw Pile. Turn the top card of the new Draw Pile face-up onto the Discard Pile and resume standard play.</li>
+</ul>
+<h3>6. Scoring &amp; Victory Condition</h3>
+<p>A round ends the <b>instant</b> a player's hand reaches zero cards, by any legal means. No trailing actions or reactionary draws are permitted once this happens.</p>
+<ul>
+<li><b>Tallying the Score:</b> All opponents reveal their remaining hands. The winner of the round scores 1 point per card left in all opponents' hands combined, regardless of individual card face values or suits.</li>
+<li><b>Grand Total:</b> The accumulated points are added to the winner's grand total. The first player to reach or exceed 40 points wins the game.</li>
+</ul>
+<div class="row"><button class="go" id="close">Back</button></div></div>`);
   $("close").onclick=()=>{if(keep){$("box").replaceChildren(...keep)}else closeModal()};
+  $("closeTop").onclick=$("close").onclick;
+  $("box").scrollTop=0;
 }
 document.addEventListener("pointerdown",unlockAudio);
 document.addEventListener("click",e=>{
