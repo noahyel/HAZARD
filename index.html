@@ -30,7 +30,9 @@ button.go{background:var(--org);border-color:var(--org);color:#111;font-weight:7
 .opp.turn{border-color:var(--ok)}
 .opp.target{border-color:var(--org);box-shadow:0 0 12px var(--org)}
 .opp:disabled{color:var(--ink);cursor:default}
-.opp b{display:block;font-size:14px}
+.opp .top{display:flex;justify-content:space-between;align-items:baseline;gap:4px}
+.opp b{font-size:14px;white-space:nowrap}
+.opp small{display:block}
 .opp small{color:var(--dim)}
 .fan{display:flex;flex-wrap:wrap;margin-top:4px;padding-left:8px;min-height:30px}
 .fan svg{width:20px;height:28px;margin:0 0 2px -8px}
@@ -89,6 +91,8 @@ button.go{background:var(--org);border-color:var(--org);color:#111;font-weight:7
 #box .qref p.in{padding-left:34px}
 #box .qref p.foot{font-style:italic;text-align:center;color:var(--dim)}
 #box .qref .row{margin:0;padding:10px 12px;justify-content:center}
+#box h2.res{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+#box h2.res b{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -265,7 +269,7 @@ function deal(){
   G.round++;G.haz=haz;
   G.P.forEach(p=>{p.hand=deck.splice(0,7);p.grudge=null});
   G.disc=[deck.pop()];G.draw=deck;
-  G.contain=false;G.chal=null;G.wild=false;G.passes=0;G.lastTarget=null;G.winner=null;G.turns=0;
+  G.contain=false;G.emptied=false;G.chal=null;G.wild=false;G.passes=0;G.lastTarget=null;G.winner=null;G.turns=0;
   G.cur=(G.dealer+1)%G.P.length;
   G.dealt=G.P.map(()=>0);
 }
@@ -401,7 +405,7 @@ function say(m){
 const who=(i,v,vs)=>i===0?`You ${v}`:`${G.P[i].name} ${vs||v+"s"}`;
 const remove=(p,c)=>p.hand.splice(p.hand.indexOf(c),1);
 function checkWin(i){if(!G.P[i].hand.length){G.winner=i;return true}return false}
-function checkContain(){if(!G.draw.length&&!G.contain){G.contain=true;say("Draw Pile is empty. Containment Protocols are active: Reloads are unlocked.")}}
+function checkContain(){if(!G.draw.length&&!G.emptied){G.emptied=true;say("Draw Pile is empty. Containment Protocols are active.")}}
 
 async function playCard(i,c){
   const p=G.P[i];
@@ -444,10 +448,10 @@ async function drawCards(i){
     if(G.disc.length<2)return [];
     sfx("shuffle");
     await fly(pileEl("disc"),pileEl("draw"),BACK,{ms:800,hide:false});
-    const t=G.disc.pop();G.draw=shuffle(G.disc);G.disc=[t];render();
+    const t=G.disc.pop();G.draw=shuffle(G.disc);G.disc=[t];G.contain=true;render();
     const got=G.draw.splice(0,3);
     for(const c of got){await toHand(i,c);p.hand.push(c);render()}
-    say(`Meltdown Reset! The Discard Pile is reshuffled and ${i===0?"you draw":p.name+" draws"} ${got.length}.`);
+    say(`Meltdown Reset! The Discard Pile is reshuffled and ${i===0?"you draw":p.name+" draws"} ${got.length}. Reloads are unlocked.`);
     return got;
   }
   const c=G.draw[G.draw.length-1];
@@ -519,7 +523,7 @@ async function endOfTurnChecks(){
     }else{
       sfx("shuffle");await fly(pileEl("disc"),pileEl("draw"),BACK,{ms:800,hide:false});
       G.draw=shuffle(G.disc);G.disc=[G.draw.pop()];G.contain=true;
-      say(`Contained Meltdown: the Discard Pile is reshuffled. ${name(topCard())} is turned up.`);
+      say(`Contained Meltdown: the Discard Pile is reshuffled. ${name(topCard())} is turned up. Reloads are unlocked.`);
     }
     await sleep(900);
   }
@@ -568,7 +572,7 @@ function render(){
   const shown=(q,j)=>G.dealt?G.dealt[j]:q.hand.length;
   $("opps").innerHTML=G.P.slice(1).map((q,k)=>{
     const j=k+1,ok=tg&&pending.opts.some(o=>o.t===j);
-    return `<button class="opp ${G.cur===j?"turn":""} ${ok?"target":""}" data-t="${j}" ${ok?"":"disabled"}><b>${q.name}</b><small>${shown(q,j)} cards · ${q.score} pts</small><div class="fan">${BACK.repeat(shown(q,j))}</div></button>`}).join("");
+    return `<button class="opp ${G.cur===j?"turn":""} ${ok?"target":""}" data-t="${j}" ${ok?"":"disabled"}><span class="top"><b>${q.name}</b><b>${q.score} pts</b></span><small>${shown(q,j)} cards</small><div class="fan">${BACK.repeat(shown(q,j))}</div></button>`}).join("");
   const pile=(id,art,label)=>`<div class="pile" id="pile-${id}">${art||'<div class="empty"></div>'}${label}</div>`;
   $("table").innerHTML=pile("haz",G.haz.length?BACK:"",`Hazard Pile<br>${G.haz.length}`)+
     pile("draw",G.draw.length?BACK:"",`Draw Pile<br>${G.draw.length}`)+
@@ -597,13 +601,13 @@ function modal(html){$("box").innerHTML=html;$("modal").style.display="flex"}
 const closeModal=()=>$("modal").style.display="none";
 function summary(w,pts,over){
   return new Promise(res=>{
-    const hands=G.P.map((q,j)=>`<div><b>${q.name}</b>: ${q.score} points${j===w?" (won the round)":""}</div><div class="mini">${q.hand.slice().sort(handOrder).map(face).join("")}</div>`).join("");
+    const hands=G.P.map((q,j)=>`<div><b>${q.name}</b>${j===w?" (won the round)":""}</div><div class="mini">${q.hand.slice().sort(handOrder).map(face).join("")}</div>`).join("");
     let extra="";
     if(over){
       const s=saveSkill();
       extra=`<p>${s==null?"":`Your play this game rated <b>${tier(s)}</b>. ${O.difficulty==="dynamic"?"The next opponents will match it.":""}`}</p><ul>${G.P.slice(1).map(q=>`<li><b>${q.name}</b> was a ${STYLES[q.style].label}: ${STYLES[q.style].desc}.</li>`).join("")}</ul>`;
     }
-    modal(`<h2>${over?(w===0?"You win the game!":G.P[w].name+" wins the game"):(w===0?"You take the round":G.P[w].name+" takes the round")} (+${pts})</h2>${hands}${extra}<div class="row"><button class="go" id="next">${over?"Play again":"Next round"}</button></div>`);
+    modal(`<h2 class="res"><span>${over?(w===0?"You win the game!":G.P[w].name+" wins the game"):(w===0?"You take the round":G.P[w].name+" takes the round")} (+${pts})</span><b>${G.P[w].score} pts</b></h2>${hands}${extra}<div class="row"><button class="go" id="next">${over?"Play again":"Next round"}</button></div>`);
     $("next").onclick=()=>{closeModal();res()};
   });
 }
@@ -726,7 +730,7 @@ function rules(back){
 function quickRef(){
   const was=$("modal").style.display==="flex";
   const keep=was?[...$("box").childNodes]:null;
-  modal(`<div class="qref"><h2>HAZARD Quick Reference Guide</h2><h3>Goal:</h3><p>Empty hand to win. Winner gets 1 point per card in opponents' hands. First to 40 points wins.</p><h3>Setup:</h3><p>13 Spades = Hazard Pile (face down). Remaining cards = Draw Pile. Each player is dealt 7 cards. Flip top card to start Discard Pile. (Face card start = no attack).</p><h3>On Your Turn (Play if able):</h3><h4>Normal Play:</h4><p class="in">Match suit/rank. Can't play? Draw 1 and play it if you can; otherwise end turn.</p><h4>Clean Face Cards Initiate an Attack:</h4><p class="in">Give top card of Hazard Pile to any opponent (can't target last turn's victim). If the round-winning card is a Face Card, the attack does not resolve.</p><h4>Discard Trade:</h4><p class="in">Can you match the rank of top Discard with Hazard in hand? Add top Discard to hand &amp; play a matching Hazard. Turn ends and a Rank Challenge starts. Not allowed during a Rank Challenge.</p><h4>Rank Challenges:</h4><p class="in">Tie/exceed Hazard rank with Clean Card (Ace = High). If Ace is the challenge, any Clean Card clears it. Must clear the Challenge if able. If you can't, draw 1. If it clears, you must play it. Otherwise, the turn ends and the Challenge passes on.</p><h4>Wild Phase:</h4><p class="in">If Rank Challenge loops to initiator: play any Clean Card. If unable, draw 1. If Clean, play to clear; otherwise, next player has Wild Phase.</p><h4>Late Game (Draw Pile Empty):</h4><p class="in">After a turn in which you made a play, you may put 1 Hazard on the bottom of the Hazard Pile. This lasts the rest of the round.</p><h4>Meltdown:</h4><p class="in">Can't play and need to draw, but the Draw Pile is empty? Shuffle Discards (except top) into Draw Pile. Draw 3. Must play if able (standard or Wild). Otherwise, end turn.</p><h4>Stalemate:</h4><p class="in">All pass? Flip top of Draw Pile to Discard Pile. If the Draw Pile is empty, shuffle the whole Discard Pile into a new one, then flip the top card.</p><p class="foot">For full text and edge-cases, refer to the main rulebook</p><div class="row"><button class="go" id="close">Back</button></div></div>`);
+  modal(`<div class="qref"><h2>HAZARD Quick Reference Guide</h2><h3>Goal:</h3><p>Empty hand to win. Winner gets 1 point per card in opponents' hands. First to 40 points wins.</p><h3>Setup:</h3><p>13 Spades = Hazard Pile (face down). Remaining cards = Draw Pile. Each player is dealt 7 cards. Flip top card to start Discard Pile. (Face card start = no attack).</p><h3>On Your Turn (Play if able):</h3><h4>Normal Play:</h4><p class="in">Match suit/rank. Can't play? Draw 1 and play it if you can; otherwise end turn.</p><h4>Clean Face Cards Initiate an Attack:</h4><p class="in">Give top card of Hazard Pile to any opponent (can't target last turn's victim). If the round-winning card is a Face Card, the attack does not resolve.</p><h4>Discard Trade:</h4><p class="in">Can you match the rank of top Discard with Hazard in hand? Add top Discard to hand &amp; play a matching Hazard. Turn ends and a Rank Challenge starts. Not allowed during a Rank Challenge.</p><h4>Rank Challenges:</h4><p class="in">Tie/exceed Hazard rank with Clean Card (Ace = High). If Ace is the challenge, any Clean Card clears it. Must clear the Challenge if able. If you can't, draw 1. If it clears, you must play it. Otherwise, the turn ends and the Challenge passes on.</p><h4>Wild Phase:</h4><p class="in">If Rank Challenge loops to initiator: play any Clean Card. If unable, draw 1. If Clean, play to clear; otherwise, next player has Wild Phase.</p><h4>Late Game (After a Meltdown):</h4><p class="in">Once a Meltdown has refilled the Draw Pile: after a turn in which you made a play, you may put 1 Hazard on the bottom of the Hazard Pile. This lasts the rest of the round.</p><h4>Meltdown:</h4><p class="in">Can't play and need to draw, but the Draw Pile is empty? Shuffle Discards (except top) into Draw Pile. Draw 3. Must play if able (standard or Wild). Otherwise, end turn.</p><h4>Stalemate:</h4><p class="in">All pass? Flip top of Draw Pile to Discard Pile. If the Draw Pile is empty, shuffle the whole Discard Pile into a new one, then flip the top card.</p><p class="foot">For full text and edge-cases, refer to the main rulebook</p><div class="row"><button class="go" id="close">Back</button></div></div>`);
   $("close").onclick=()=>{if(keep){$("box").replaceChildren(...keep)}else closeModal()};
   $("box").scrollTop=0;
 }
