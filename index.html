@@ -271,7 +271,7 @@ function resumeGame(){
   gameId++;pending=null;G=d.G;G.sel=null;
   $("log").innerHTML="";
   d.log.forEach(m=>{const e=document.createElement("div");e.textContent=m;$("log").append(e)});
-  closeModal();render();run(gameId,true);
+  closeModal();render();run(gameId,!G.between);
 }
 function saveAndQuit(){
   if(snap)writeSave(snap);
@@ -584,7 +584,17 @@ async function endOfTurnChecks(){
 async function run(id,resumed){
   try{
     for(;;){
-      if(!resumed){deal();snap=pack();await dealAnim();say(`Round ${G.round}. ${G.cur===0?"You go":G.P[G.cur].name+" goes"} first.`)}
+      if(!resumed){
+        if(G.between){
+          G.between=false;
+          // a slow game gets one offer to shorten it, after the third completed round
+          if(++G.finished===3&&G.P.every(q=>q.score<20)){
+            const yes=await askShorter();
+            if(id!==gameId)return;
+            if(yes){G.goal=SHORT_GOAL;say(`The score cap is now ${SHORT_GOAL} for this game.`)}
+          }
+        }
+        deal();snap=pack();await dealAnim();say(`Round ${G.round}. ${G.cur===0?"You go":G.P[G.cur].name+" goes"} first.`)}
       resumed=false;
       while(G.winner===null&&G.turns<600){
         snap=pack();
@@ -609,12 +619,7 @@ async function run(id,resumed){
       await summary(w,pts,over);
       if(id!==gameId)return;
       if(over){clearSave();G=null;clearTable();menu();return}
-      // a slow game gets one offer to shorten it, after the third completed round
-      if(++G.finished===3&&G.P.every(q=>q.score<20)){
-        const yes=await askShorter();
-        if(id!==gameId)return;
-        if(yes){G.goal=SHORT_GOAL;say(`The score cap is now ${SHORT_GOAL} for this game.`)}
-      }
+      G.between=true;
     }
   }catch(e){if(e!=="stale")throw e}
 }
@@ -663,8 +668,10 @@ function summary(w,pts,over){
       const s=saveSkill();
       extra=`<p>${s==null?"":`Your play this game rated <b>${tier(s)}</b>. ${O.difficulty==="dynamic"?"The next opponents will match it.":""}`}</p><ul>${G.P.slice(1).map(q=>`<li><b>${q.name}</b> was a ${STYLES[q.style].label}: ${STYLES[q.style].desc}.</li>`).join("")}</ul>`;
     }
-    modal(`<h2 class="res"><span>${over?(w===0?"You win the game!":G.P[w].name+" wins the game"):(w===0?"You take the round":G.P[w].name+" takes the round")} (+${pts})</span><b>${G.P[w].score} pts</b></h2>${hands}${extra}<div class="row"><button class="go" id="next">${over?"Play again":"Next round"}</button></div>`);
+    modal(`<h2 class="res"><span>${over?(w===0?"You win the game!":G.P[w].name+" wins the game"):(w===0?"You take the round":G.P[w].name+" takes the round")} (+${pts})</span><b>${G.P[w].score} pts</b></h2>${hands}${extra}<div class="row"><button class="go" id="next">${over?"Play again":"Next round"}</button>${over?"":'<button id="rquit">Save and Quit</button>'}</div>`);
     $("next").onclick=()=>{closeModal();res()};
+    // saved between rounds: resuming deals the next one
+    if(!over)$("rquit").onclick=e=>{e.stopPropagation();G.between=true;snap=pack();saveAndQuit()};
   });
 }
 function askShorter(){
