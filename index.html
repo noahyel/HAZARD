@@ -40,8 +40,9 @@ button.go{background:var(--org);border-color:var(--org);color:#111;font-weight:7
 .pile{text-align:center;font-size:12px;color:var(--dim)}
 .pile svg,.pile .empty{display:block;width:66px;height:92px;margin:0 auto 4px}
 .empty{border:2px dashed #47605b;border-radius:8px}
-#status{min-height:42px;text-align:center;font-weight:600}
-#actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;min-height:38px}
+#status{min-height:42px;margin-top:-6px;text-align:center;font-weight:600}
+#actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;min-height:38px;margin-top:-6px}
+#score{text-align:center;font-weight:700;font-size:14px;line-height:18px;min-height:18px;margin:-8px 0 4px}
 #hand{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;min-height:92px}
 #hand button{padding:0;border:0;background:none;width:58px;height:81px;border-radius:8px}
 #hand button svg{width:58px;height:81px;display:block}
@@ -97,11 +98,12 @@ button.go{background:var(--org);border-color:var(--org);color:#111;font-weight:7
 </head>
 <body>
 <div id="app">
-  <header><h1>HAZARD</h1><button id="optBtn">⚙ Options</button><div class="hrow"><button id="rulesBtn">Rulebook</button><button id="refBtn">Rules Reference</button><button id="newBtn">New game</button></div></header>
+  <header><h1>HAZARD</h1><button id="optBtn">⚙ Options</button><div class="hrow"><button id="newBtn">New game</button><button id="rulesBtn">Rulebook</button><button id="refBtn">Rules Quick Ref</button></div></header>
   <div id="opps"></div>
   <div id="table"></div>
   <div id="status" aria-live="polite"></div>
   <div id="actions"></div>
+  <div id="score"></div>
   <div id="hand"></div>
   <div id="log"></div>
 </div>
@@ -595,7 +597,7 @@ function render(){
   $("hand").innerHTML=hand.map(c=>{const on=live.includes(c);return `<button class="${G.sel===c.s+c.r?"sel":on?"can":""}" data-c="${c.s}${c.r}" ${on?"":"disabled"}>${face(c)}</button>`}).join("");
   $("hand").setAttribute("aria-label",`Your hand, ${me.hand.length} cards, ${me.score} points`);
   if(G.dealt){$("status").textContent=G.msg}
-  $("newBtn").textContent=`New game · you ${me.score}/${G.goal}`;
+  $("score").textContent=`${me.score}/${G.goal} pts`;
 }
 function modal(html){$("box").innerHTML=html;$("modal").style.display="flex"}
 const closeModal=()=>$("modal").style.display="none";
@@ -622,7 +624,7 @@ function menu(){
   const p=loadSkill();
   const level=O.difficulty!=="dynamic"?`Difficulty is set to <b>${O.difficulty}</b>.`:p?`Opponents will match your last game: <b>${tier(p.s)}</b>.`:"Your first game is at a middle level. Later games match how you play.";
   const start=O.players==="ask"?`<button class="go" data-n="3">3 players</button><button class="go" data-n="4">4 players</button>`:`<button class="go" data-n="${O.players}">Start ${O.players}-player game</button>`;
-  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${GOAL} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="row">${start}<button id="mopt">Options</button><button id="r2">Rulebook</button><button id="r3">Rules Reference</button>${G?'<button id="keep">Keep playing</button>':""}</div>`);
+  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${GOAL} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="row">${start}<button id="mopt">Options</button><button id="r2">Rulebook</button><button id="r3">Rules Quick Ref</button>${G?'<button id="keep">Keep playing</button>':""}</div>`);
   if(G)$("keep").onclick=closeModal;
   $("box").querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>{closeModal();newGame(+b.dataset.n)});
   $("mopt").onclick=e=>{e.stopPropagation();options_(menu)};
