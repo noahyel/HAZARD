@@ -105,6 +105,28 @@ button.go{background:var(--org);border-color:var(--org);color:#111;font-weight:7
 #coach small{color:var(--dim)}
 #coach p{margin:4px 0}
 #coach button{margin-top:6px}
+.opp.safe{position:relative}
+.opp.safe>:not(.sym){opacity:.3}
+.opp .sym{position:absolute;left:50%;top:50%;width:52px;height:50px;transform:translate(-50%,-50%)}
+#hand.over{column-gap:0;row-gap:14px;padding-left:calc(-1 * var(--ov))}
+#hand.over button{margin-left:var(--ov);position:relative}
+#hand.over button.can{transform:translateY(-12px)}
+@media (orientation:landscape) and (max-height:500px){
+  #app{gap:4px;padding:4px 10px 16px}
+  h1{font-size:16px}
+  header .hrow{flex-basis:auto}
+  .hrow #newBtn{margin-right:0}
+  header button{padding:4px 10px}
+  .fan{display:none}
+  .opp{padding:2px 6px}
+  #table{padding:4px;gap:28px}
+  .pile{font-size:11px;line-height:13px}
+  .pile svg,.pile .empty{width:34px;height:48px;margin:0 auto}
+  #status{min-height:20px;margin-top:0}
+  #actions{min-height:0;margin-top:0}
+  #score{margin:0}
+  #hand{min-height:81px}
+}
 </style>
 </head>
 <body>
@@ -128,7 +150,7 @@ const RN=r=>({11:"J",12:"Q",13:"K",14:"A"}[r]||String(r));
 const name=c=>RN(c.r)+SUITS[c.s];
 const isH=c=>c.s==="S";
 const isFace=c=>c.r>=11&&c.r<=13;
-const GOAL=40,SHORT_GOAL=30; // each game starts at GOAL
+const GOAL=40; // the standard score cap
 let SPEED=1;
 
 /* ---------- card art ---------- */
@@ -149,6 +171,8 @@ const BACK=`<svg viewBox="0 0 100 140" role="img" aria-label="face-down card"><r
 <path d="M42 42Q50 29 58 42L85 91Q92 105 76 105H24Q8 105 15 91Z" fill="#000"/>
 <rect x="45.5" y="55" width="9" height="28" rx="4.5" fill="#ff7a00"/><circle cx="50" cy="93" r="5.5" fill="#ff7a00"/></svg>`;
 
+const SAFE=`<svg class="sym" role="img" aria-label="cannot be attacked this turn" viewBox="4 24 92 88" fill="none" stroke="#ff7a00" stroke-width="6" stroke-linejoin="round"><path d="M42 42Q50 29 58 42L85 91Q92 105 76 105H24Q8 105 15 91Z"/><rect x="45.5" y="55" width="9" height="28" rx="4.5" fill="#ff7a00" stroke="none"/><circle cx="50" cy="93" r="5.5" fill="#ff7a00" stroke="none"/></svg>`;
+
 /* ---------- preferences ---------- */
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const SPEEDS=[["Slow",1.45],["Normal",1],["Fast",.6]];
@@ -165,6 +189,7 @@ const O={
   anim:flag("anim",!matchMedia("(prefers-reduced-motion:reduce)").matches),
   sort:store.get("hazard-sort")==="rank"?"rank":"suit",
   vibe:["on","attacks","off"].includes(store.get("hazard-vibe"))?store.get("hazard-vibe"):"on",
+  cap:["20","30","40"].includes(store.get("hazard-cap"))?store.get("hazard-cap"):"40",
   players:["3","4"].includes(store.get("hazard-players"))?store.get("hazard-players"):"ask",
   difficulty:["easy","normal","hard"].includes(store.get("hazard-difficulty"))?store.get("hazard-difficulty"):"dynamic"};
 const LEVELS={easy:.15,normal:.55,hard:1};
@@ -270,6 +295,18 @@ const pack=()=>JSON.stringify({G:{...G,dealt:null},log:[...$("log").children].sl
 const writeSave=t=>{try{localStorage.setItem(SAVE,t)}catch(e){}};
 const clearSave=()=>{snap=null;try{localStorage.removeItem(SAVE)}catch(e){}};
 function readSave(){try{const d=JSON.parse(localStorage.getItem(SAVE));return d&&d.G&&d.G.P&&d.G.disc.length?d:null}catch(e){return null}}
+function checkpoint(){
+  if(inTut||!G)return;
+  if(G.result&&G.result.over)return clearSave(); // a finished game leaves nothing to resume
+  snap=pack();writeSave(snap);
+}
+function endRound(w){
+  const pts=G.P.reduce((a,q,j)=>a+(j===w?0:q.hand.length),0);
+  G.P[w].score+=pts;G.winner=w;G.dealer=(G.dealer+1)%G.P.length;
+  saveSkill();
+  G.result={w,pts,over:G.P[w].score>=G.goal};
+}
+const topScore=()=>{const g=G&&!inTut?G:(readSave()||{}).G;return g?Math.max(...g.P.map(q=>q.score)):0};
 function clearTable(){["opps","table","status","actions","hand","score","log"].forEach(i=>$(i).innerHTML="")}
 function resumeGame(){
   if(G)return closeModal();
@@ -277,7 +314,10 @@ function resumeGame(){
   gameId++;pending=null;G=d.G;G.sel=null;
   $("log").innerHTML="";
   d.log.forEach(m=>{const e=document.createElement("div");e.textContent=m;$("log").append(e)});
-  closeModal();render();run(gameId,!G.between);
+  if(!G.phase)G.phase="turn";            // saves from the previous version
+  if(G.between){G.deal=true;delete G.between}
+  if(+O.cap>topScore())G.goal=+O.cap;    // the score cap may have been changed while away
+  closeModal();render();run(gameId);
 }
 function saveAndQuit(){
   if(snap)writeSave(snap);
@@ -305,7 +345,7 @@ function newGame(n){
   const P=[{name:"You",human:true,hand:[],score:0}];
   for(let i=1;i<n;i++)P.push({name:names[i],style:styles[i],hand:[],score:0,
     skill:O.difficulty!=="dynamic"?LEVELS[O.difficulty]:Math.max(.05,Math.min(1,(prev?prev.s:.5)+(Math.random()-.5)*.08))});
-  G={difficulty:O.difficulty,P,dealer:Math.random()*n|0,round:0,finished:0,goal:GOAL,dec:{n:0,got:0,max:0},log:[],prev};
+  G={difficulty:O.difficulty,P,dealer:Math.random()*n|0,round:0,deal:true,goal:+O.cap,dec:{n:0,got:0,max:0},log:[],prev};
   $("log").innerHTML="";
   say(O.difficulty!=="dynamic"?`Opponents are set to ${O.difficulty} difficulty.`:prev?`Opponents are matched to your last game (${tier(prev.s)} level).`:"No earlier game on this device, so opponents start at a middle level.");
   run(gameId);
@@ -319,6 +359,7 @@ function deal(){
   G.disc=[deck.pop()];G.draw=deck;
   G.contain=false;G.emptied=false;G.chal=null;G.wild=false;G.passes=0;G.lastTarget=null;G.winner=null;G.turns=0;
   G.cur=(G.dealer+1)%G.P.length;
+  G.deal=false;G.result=null;G.phase="turn";G.newTarget=null;G.got=[];G.valid=false;
   G.dealt=G.P.map(()=>0);
 }
 async function dealAnim(){
@@ -468,92 +509,98 @@ function checkWin(i){if(!G.P[i].hand.length){G.winner=i;return true}return false
 function checkContain(){if(!G.draw.length&&!G.emptied){G.emptied=true;say("Draw Pile is empty. Containment Protocols are active.")}}
 
 async function playCard(i,c){
-  const p=G.P[i];
-  await fly(cardEl(i,c),pileEl("disc"),i===0?face(c):BACK,i===0?{}:{end:face(c)});
-  remove(p,c);G.disc.push(c);
+  const p=G.P[i],from=cardEl(i,c);
   const cleared=G.chal?" and clears the challenge":G.wild?" and clears the Wild Phase":"";
-  G.chal=null;G.wild=false;G.passes=0;
-  say(`${who(i,"play")} ${name(c)}${i===0?cleared.replace("clears","clear"):cleared}.`);
-  if(checkWin(i))return;
+  remove(p,c);G.disc.push(c);G.chal=null;G.wild=false;G.passes=0;G.valid=true;
+  if(!p.hand.length)endRound(i);else G.phase=isFace(c)?"attack":"after";
+  checkpoint();
+  await fly(from,pileEl("disc"),i===0?face(c):BACK,i===0?{}:{end:face(c)});
+  say(`${who(i,"play")} ${name(c)}${i===0?cleared.replace("clears","clear"):cleared}.`);checkpoint();
+  if(!p.hand.length)return;
   if(isFace(c)){await sleep(500);await attack(i)}
 }
 async function attack(i){
-  if(!G.haz.length){say("The Hazard Pile is empty, so the attack has no effect.");return}
+  G.phase="attack";
+  if(!G.haz.length){G.phase="after";say("The Hazard Pile is empty, so the attack has no effect.");checkpoint();return}
   const opts=G.P.map((_,t)=>({type:"target",t})).filter(o=>o.t!==i&&o.t!==G.lastTarget);
-  if(!opts.length)return;
+  if(!opts.length){G.phase="after";return}
   if(!G.P[i].human)await sleep(500);
   const o=opts.length>1?await choose(i,opts,"target"):opts[0];
-  const q=G.P[o.t];
+  const q=G.P[o.t],card=G.haz.pop();
+  q.hand.push(card);q.grudge=i;G.newTarget=o.t;G.phase="after";checkpoint();
   sfx("attack");if(o.t===0)buzz("attack");
-  await fly(pileEl("haz"),handEl(o.t),BACK,o.t===0?{end:face(G.haz[G.haz.length-1]),ms:900,hide:false}:{ms:800,hide:false});
-  q.hand.push(G.haz.pop());q.grudge=i;G.newTarget=o.t;
-  say(`${who(i,"attack")} ${o.t===0?"you":q.name}: a hazard card goes to ${o.t===0?"your":"their"} hand.`);
+  await fly(pileEl("haz"),handEl(o.t),BACK,o.t===0?{end:face(card),ms:900,hide:false}:{ms:800,hide:false});
+  say(`${who(i,"attack")} ${o.t===0?"you":q.name}: a hazard card goes to ${o.t===0?"your":"their"} hand.`);checkpoint();
 }
 async function trade(i,c){
-  const p=G.P[i],t=topCard();
+  const p=G.P[i],t=topCard(),from=cardEl(i,c);
+  G.disc.pop();p.hand.push(t);remove(p,c);G.disc.push(c);
+  G.chal={by:i};G.passes=0;G.valid=true;G.phase="after";checkpoint();
   sfx("trade");
   await fly(pileEl("disc"),handEl(i),face(t));
-  G.disc.pop();p.hand.push(t);render();
-  await fly(cardEl(i,c),pileEl("disc"),i===0?face(c):BACK,i===0?{}:{end:face(c)});
-  remove(p,c);G.disc.push(c);
-  G.chal={by:i};G.passes=0;
-  say(`${who(i,"trade")} ${name(c)} for ${name(t)}. Rank Challenge: ${c.r===14?"any Clean Card":RN(c.r)+" or higher"}!`);
+  await fly(from,pileEl("disc"),i===0?face(c):BACK,i===0?{}:{end:face(c)});
+  say(`${who(i,"trade")} ${name(c)} for ${name(t)}. Rank Challenge: ${c.r===14?"any Clean Card":RN(c.r)+" or higher"}!`);checkpoint();
 }
 async function toHand(i,c){
   await fly(pileEl("draw"),handEl(i),BACK,i===0?{end:face(c),hide:false}:{hide:false});
 }
 async function drawCards(i){
-  const p=G.P[i];
-  if(!G.draw.length){
-    if(G.disc.length<2)return [];
+  const p=G.P[i],key=c=>c.s+c.r;
+  G.melted=!G.draw.length;G.phase="drawn";
+  if(G.melted){
+    if(G.disc.length<2){G.got=[];checkpoint();return []}
+    const t=G.disc.pop();G.draw=shuffle(G.disc);G.disc=[t];G.contain=true;
+    const got=G.draw.splice(0,3);p.hand.push(...got);G.got=got.map(key);checkpoint();
     sfx("shuffle");
     await fly(pileEl("disc"),pileEl("draw"),BACK,{ms:800,hide:false});
-    const t=G.disc.pop();G.draw=shuffle(G.disc);G.disc=[t];G.contain=true;render();
-    const got=G.draw.splice(0,3);
-    for(const c of got){await toHand(i,c);p.hand.push(c);render()}
+    for(const c of got)await toHand(i,c);
     say(`Meltdown Reset! The Discard Pile is reshuffled and ${i===0?"you draw":p.name+" draws"} ${got.length}. Reloads are unlocked.`);
-    return got;
+    checkpoint();return got;
   }
-  const c=G.draw[G.draw.length-1];
-  await toHand(i,c);G.draw.pop();p.hand.push(c);
+  const c=G.draw.pop();p.hand.push(c);G.got=[key(c)];checkpoint();
+  await toHand(i,c);
   say(i===0?`You draw ${name(c)}.`:`${p.name} draws a card.`);
-  checkContain();
+  checkContain();checkpoint();
   return [c];
 }
+// picks up wherever G.phase says the turn had reached: turn, drawn, attack, after, eot
 async function takeTurn(i){
-  const p=G.P[i];
-  let opts=options(p),valid=false;
-  if(p.human)buzz("turn");
-  if(!p.human){G.msg=`${p.name} is thinking…`;render();await sleep(1200)}
-  let pick=null;
-  const hasPlay=opts.some(o=>o.type==="play");
-  if(opts.length){
-    // a trade is optional while there is still something to draw
-    if(!hasPlay&&G.draw.length)opts=opts.concat({type:"draw"});
-    pick=opts.length===1&&!p.human?opts[0]:await choose(i,opts,"turn");
-  }else if(p.human){
-    await choose(i,[{type:"draw"}],"turn");
+  const p=G.P[i],move=o=>o.type==="trade"?trade(i,o.c):playCard(i,o.c);
+  if(G.phase==="turn"){
+    G.valid=false;
+    let opts=options(p),pick=null;
+    if(p.human)buzz("turn");
+    if(!p.human){G.msg=`${p.name} is thinking…`;render();await sleep(1200)}
+    const hasPlay=opts.some(o=>o.type==="play");
+    if(opts.length){
+      // a trade is optional while there is still something to draw
+      if(!hasPlay&&G.draw.length)opts=opts.concat({type:"draw"});
+      pick=opts.length===1&&!p.human?opts[0]:await choose(i,opts,"turn");
+    }else if(p.human){
+      await choose(i,[{type:"draw"}],"turn");
+    }
+    if(!pick||pick.type==="draw")await drawCards(i);else await move(pick);
   }
-  if(!pick||pick.type==="draw"){
-    const melted=!G.draw.length;
-    const got=await drawCards(i);
-    const now=got.filter(c=>p.hand.includes(c)&&canPlay(c)).map(c=>({type:"play",c}));
-    // after a Meltdown Reset any legal card in hand counts; otherwise only the drawn card
-    const after=melted&&got.length?options(p):now;
+  if(G.phase==="drawn"){
+    // a drawn card must be used if it can be, including a Spade that can be traded;
+    // after a Meltdown Reset any legal card in hand counts
+    const after=G.melted&&G.got.length?options(p):options({hand:p.hand.filter(c=>G.got.includes(c.s+c.r))});
     if(after.length){
       if(!p.human)await sleep(900);
-      pick=p.human?await choose(i,after,"drawn"):botPick(i,after);
-    }else pick=null;
+      await move(p.human?await choose(i,after,"drawn"):botPick(i,after));
+    }else{
+      G.passes++;G.phase="after";checkpoint();
+      sfx("pass");say(`${who(i,"pass","passes")}.`);checkpoint();
+    }
   }
-  if(pick){
-    valid=true;
-    if(pick.type==="trade")await trade(i,pick.c);else await playCard(i,pick.c);
-  }else{
-    G.passes++;
-    sfx("pass");say(`${who(i,"pass","passes")}.`);
+  if(G.phase==="attack")await attack(i); // only reached when resuming
+  if(G.winner!==null)return;
+  if(G.phase==="after"){
+    if(G.valid&&G.contain)await reload(i);
+    if(G.winner!==null)return;
+    G.phase="eot";checkpoint();
+    await sleep(p.human?700:1100);
   }
-  if(G.winner===null&&valid&&G.contain)await reload(i);
-  await sleep(p.human?700:1100);
 }
 async function reload(i){
   const p=G.P[i],h=p.hand.filter(isH);
@@ -561,10 +608,13 @@ async function reload(i){
   const opts=h.map(c=>({type:"reload",c})).concat({type:"skip"});
   const o=await choose(i,opts,"reload");
   if(o.type==="skip")return;
-  await fly(cardEl(i,o.c),pileEl("haz"),i===0?face(o.c):BACK,i===0?{end:BACK}:{});
-  sfx("reload");remove(p,o.c);G.haz.unshift(o.c);
-  say(`${who(i,"reload")} a hazard card back under the Hazard Pile.`);
-  checkWin(i);
+  const from=cardEl(i,o.c);
+  remove(p,o.c);G.haz.unshift(o.c);G.phase="eot";
+  if(!p.hand.length)endRound(i);
+  checkpoint();
+  await fly(from,pileEl("haz"),i===0?face(o.c):BACK,i===0?{end:BACK}:{});
+  sfx("reload");
+  say(`${who(i,"reload")} a hazard card back under the Hazard Pile.`);checkpoint();
 }
 async function endOfTurnChecks(){
   const n=G.P.length,next=(G.cur+1)%n;
@@ -588,45 +638,29 @@ async function endOfTurnChecks(){
     await sleep(900);
   }
 }
-async function run(id,resumed){
+async function run(id){
   try{
     for(;;){
-      if(!resumed){
-        if(G.between){
-          G.between=false;
-          // a slow game gets one offer to shorten it, after the third completed round
-          if(++G.finished===3&&G.P.every(q=>q.score<20)){
-            const yes=await askShorter();
-            if(id!==gameId)return;
-            if(yes){G.goal=SHORT_GOAL;say(`The score cap is now ${SHORT_GOAL} for this game.`)}
-          }
-        }
-        deal();snap=pack();await dealAnim();say(`Round ${G.round}. ${G.cur===0?"You go":G.P[G.cur].name+" goes"} first.`)}
-      resumed=false;
+      if(G.deal){
+        deal();checkpoint();await dealAnim();
+        say(`Round ${G.round}. ${G.cur===0?"You go":G.P[G.cur].name+" goes"} first.`);checkpoint();
+      }
       while(G.winner===null&&G.turns<600){
-        snap=pack();
-        if(G.cur===0)writeSave(snap); // autosave just before your turn
-        G.newTarget=null;G.turns++;
         await takeTurn(G.cur);
         if(id!==gameId)return;
-        G.lastTarget=G.newTarget;
         if(G.winner!==null)break;
         await endOfTurnChecks();
-        G.cur=(G.cur+1)%G.P.length;render();
+        G.lastTarget=G.newTarget;G.newTarget=null;G.turns++;
+        G.cur=(G.cur+1)%G.P.length;G.phase="turn";checkpoint();render();
       }
-      G.dealer=(G.dealer+1)%G.P.length;
-      const w=G.winner;
-      if(w===null){say("This round is deadlocked, so it is redealt.");continue}
-      const pts=G.P.reduce((a,q,j)=>a+(j===w?0:q.hand.length),0);
-      G.P[w].score+=pts;
-      say(`${who(w,"win")} the round for ${pts} points.`);
-      saveSkill();
-      const over=G.P[w].score>=G.goal;
+      if(G.winner===null){say("This round is deadlocked, so it is redealt.");G.dealer=(G.dealer+1)%G.P.length;G.deal=true;continue}
+      const {w,pts,over}=G.result;
+      if(!G.result.said){G.result.said=true;say(`${who(w,"win")} the round for ${pts} points.`);checkpoint()}
       await sleep(600);sfx(w===0?"win":"lose");
       await summary(w,pts,over);
       if(id!==gameId)return;
       if(over){clearSave();G=null;clearTable();menu();return}
-      G.between=true;
+      G.deal=true;G.result=null;G.winner=null;checkpoint();
     }
   }catch(e){if(e!=="stale")throw e}
 }
@@ -640,7 +674,8 @@ function render(){
   const shown=(q,j)=>G.dealt?G.dealt[j]:q.hand.length;
   $("opps").innerHTML=G.P.slice(1).map((q,k)=>{
     const j=k+1,ok=tg&&pending.opts.some(o=>o.t===j);
-    return `<button class="opp ${G.cur===j?"turn":""} ${ok?"target":""}" data-t="${j}" ${ok?"":"disabled"}><span class="top"><b>${q.name}</b><b>${q.score} pts</b></span><small>${shown(q,j)} cards</small><div class="fan">${BACK.repeat(shown(q,j))}</div></button>`}).join("");
+    const safe=tg&&!ok&&j===G.lastTarget; // attacked on the turn before
+    return `<button class="opp ${safe?"safe":""} ${G.cur===j?"turn":""} ${ok?"target":""}" data-t="${j}" ${ok?"":"disabled"}><span class="top"><b>${q.name}</b><b>${q.score} pts</b></span><small>${shown(q,j)} cards</small><div class="fan">${BACK.repeat(shown(q,j))}</div>${safe?SAFE:""}</button>`}).join("");
   const pile=(id,art,label)=>`<div class="pile" id="pile-${id}">${art||'<div class="empty"></div>'}${label}</div>`;
   $("table").innerHTML=pile("haz",G.haz.length?BACK:"",`Hazard Pile<br>${G.haz.length}`)+
     pile("draw",G.draw.length?BACK:"",`Draw Pile<br>${G.draw.length}`)+
@@ -663,8 +698,18 @@ function render(){
   $("hand").innerHTML=hand.map(c=>{const on=live.includes(c);return `<button class="${G.sel===c.s+c.r?"sel":on?"can":""}" data-c="${c.s}${c.r}" ${on?"":"disabled"}>${face(c)}</button>`}).join("");
   $("hand").setAttribute("aria-label",`Your hand, ${me.hand.length} cards, ${me.score} points`);
   if(G.dealt){$("status").textContent=G.msg}
+  fitHand(hand.length);
   $("score").textContent=`${me.score}/${G.goal} pts`;
 }
+// a large hand overlaps like a fanned hand so it takes fewer rows
+function fitHand(n){
+  const h=$("hand"),W=h.clientWidth;h.classList.remove("over");
+  if(!W||n*64-6<=W)return;
+  const most=Math.floor((W-58)/26)+1,per=Math.ceil(n/Math.ceil(n/most)),step=Math.floor((W-58)/(per-1));
+  if(step>=58)return;
+  h.style.setProperty("--ov",step-58+"px");h.classList.add("over");
+}
+addEventListener("resize",()=>{if(G)render()});
 function modal(html){$("box").innerHTML=html;$("modal").style.display="flex"}
 const closeModal=()=>$("modal").style.display="none";
 function summary(w,pts,over){
@@ -678,14 +723,7 @@ function summary(w,pts,over){
     modal(`<h2 class="res"><span>${over?(w===0?"You win the game!":G.P[w].name+" wins the game"):(w===0?"You take the round":G.P[w].name+" takes the round")} (+${pts})</span><b>${G.P[w].score} pts</b></h2>${hands}${extra}<div class="row"><button class="go" id="next">${over?"Play again":"Next round"}</button>${over?"":'<button id="rquit">Save and Quit</button>'}</div>`);
     $("next").onclick=()=>{closeModal();res()};
     // saved between rounds: resuming deals the next one
-    if(!over)$("rquit").onclick=e=>{e.stopPropagation();G.between=true;snap=pack();saveAndQuit()};
-  });
-}
-function askShorter(){
-  return new Promise(res=>{
-    modal(`<h2>Shorter game?</h2><p>Would you like to lower the score cap to ${SHORT_GOAL}?</p><div class="row"><button class="go" id="yes">Yes</button><button id="no">No</button></div>`);
-    $("yes").onclick=()=>{closeModal();res(true)};
-    $("no").onclick=()=>{closeModal();res(false)};
+    if(!over)$("rquit").onclick=e=>{e.stopPropagation();G.deal=true;G.result=null;G.winner=null;checkpoint();saveAndQuit()};
   });
 }
 function pickPlayers(){
@@ -696,7 +734,7 @@ function pickPlayers(){
 function menu(){
   const p=loadSkill();
   const level=O.difficulty!=="dynamic"?`Difficulty is set to <b>${O.difficulty}</b>.`:p?`Opponents will match your last game: <b>${tier(p.s)}</b>.`:"Your first game is at a middle level. Later games match how you play.";
-  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${GOAL} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="stack">${G||readSave()?'<button id="keep">Resume</button>':""}<button id="r2">Rules</button>${inTut?'<button id="xt">Exit Tutorial</button>':'<button id="tb">Tutorial</button>'}<hr><button id="mopt">Options</button><hr>${G&&!inTut?'<button id="squit">Save and Quit</button>':""}<button class="go" id="start">New Game</button></div>`);
+  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${G&&!inTut?G.goal:O.cap} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="stack">${G||readSave()?'<button id="keep">Resume</button>':""}<button id="r2">Rules</button>${inTut?'<button id="xt">Exit Tutorial</button>':'<button id="tb">Tutorial</button>'}<hr><button id="mopt">Options</button><hr>${G&&!inTut?'<button id="squit">Save and Quit</button>':""}<button class="go" id="start">New Game</button></div>`);
   if($("keep"))$("keep").onclick=resumeGame;
   if($("squit"))$("squit").onclick=e=>{e.stopPropagation();saveAndQuit()};
   $("start").onclick=e=>{e.stopPropagation();if((G&&!inTut)||readSave())confirmNew(startNew);else startNew()};
@@ -725,6 +763,7 @@ function options_(back){
   <div id="keyrow" class="sub" style="display:${O.vibe==="on"?"block":"none"}">${row("Key-tap on plays","A light tick when you confirm a card.",sw("keytap","Key-tap on plays"))}</div>
   ${head("New games")}
   <div class="opt col"><div>Opponent difficulty<small>Dynamic matches how you played your last game. Changes apply from your next new game.</small></div>${seg("difficulty",[["dynamic","Dynamic"],["easy","Easy"],["normal","Normal"],["hard","Hard"]])}</div>
+  <div class="opt col"><div>Points to win<small>${topScore()?`Must be higher than the current top score, ${topScore()}.`:"Can be changed during a game."}</small></div>${seg("cap",[["20","20"],["30","30"],["40","40"]])}</div>
   <div class="opt col"><div>Players<small>Counts you. "Ask" lets you choose each time.</small></div>${seg("players",[["ask","Ask"],["3","3"],["4","4"]])}</div>
   <div class="row"><button class="go" id="done">Done</button></div>`);
   $("box").querySelectorAll("[data-auto]").forEach(b=>b.onclick=()=>{const k=b.dataset.auto;setOpt(k,!O[k]);b.classList.toggle("on",O[k]);b.setAttribute("aria-pressed",O[k])});
@@ -738,9 +777,12 @@ function options_(back){
   $("box").querySelectorAll("[data-set]").forEach(b=>b.onclick=()=>{
     setOpt(b.dataset.set,b.dataset.v);paint();
     b.parentNode.querySelectorAll("button").forEach(x=>{x.classList.toggle("on",x===b);x.setAttribute("aria-pressed",x===b)});
+    if(b.dataset.set==="cap"&&G&&!inTut)G.goal=+O.cap;
     if(b.dataset.set==="vibe"){buzz("attack");$("keyrow").style.display=O.vibe==="on"?"block":"none"}
     render();
   });
+  const top=topScore();
+  $("box").querySelectorAll('[data-set="cap"]').forEach(b=>{b.disabled=+b.dataset.v<=top;b.style.opacity=b.disabled?.35:1});
   $("done").onclick=()=>back?back():closeModal();
 }
 function rules(back){
@@ -782,9 +824,9 @@ function rules(back){
 <li><b>The Wild Phase:</b> If a Rank Challenge passes completely around the table without being successfully answered and returns to the player who initiated it, the challenge terminates and the pile enters the Wild Phase. The active player may drop any Clean Card of their choice directly on top of the Hazard Card to clear the pile and reset standard play. If unable, they must draw 1 card from the Draw Pile; if that card is a Clean Card, it may be played to clear the pile. Otherwise, the turn ends and the Wild Phase opportunity passes clockwise to the next player.</li>
 </ul>
 <h3>4. Containment Protocols (Empty Draw Pile)</h3>
-<p>After the main Draw Pile has been completely depleted, Containment Protocols are activated for the rest of the round, unlocking the following operational mechanics:</p>
+<p>When the main Draw Pile runs out, Containment Protocols govern how it is refilled. Once it has been refilled, reloading is unlocked for the rest of the round.</p>
 <ul>
-<li><b>Reload:</b> At the conclusion of any turn on which a player made a valid play — a standard match, a Discard Trade, clearing a Rank Challenge, or clearing a Wild Phase — they may choose to execute a Reload by placing 1 Hazard Card from their hand face-down at the bottom of the separate Hazard Pile. The only turns that do not qualify are ones where the player was unable to play at all, even after drawing. This option is also permanently unlocked for the remainder of the round if either a player-triggered Meltdown Reset or a systemic Contained Meltdown occurs. A Reload must be executed immediately at the conclusion of the qualifying turn; if a player declines or forgets, the opportunity is forfeited once the next player has taken an action.</li>
+<li><b>Reload:</b> Once a Meltdown Reset or Contained Meltdown has refilled the Draw Pile, then for the rest of the round, at the conclusion of any turn on which a player made a valid play — a standard match, a Discard Trade, clearing a Rank Challenge, or clearing a Wild Phase — they may choose to execute a Reload by placing 1 Hazard Card from their hand face-down at the bottom of the separate Hazard Pile. The only turns that do not qualify are ones where the player was unable to play at all, even after drawing. A Reload must be executed immediately at the conclusion of the qualifying turn; if a player declines or forgets, the opportunity is forfeited once the next player has taken an action.</li>
 <li><b>Meltdown Reset:</b> If a player has no legal plays available and needs to draw a card for any mechanical reason while the Draw Pile is empty, they execute a Meltdown Reset by shuffling the face-up Discard Pile (except the top card) to form a fresh face-down Draw Pile. The player who initiated the Meltdown Reset draws 3 cards from the new Draw Pile instead of the standard 1. If they can make a single legal play (or drop any Clean Card if a Wild Phase is active), they must; otherwise, the turn ends.</li>
 </ul>
 <h3>5. Stalemates and Resets</h3>
@@ -811,6 +853,29 @@ function quickRef(){
   $("box").scrollTop=0;
 }
 document.addEventListener("pointerdown",unlockAudio);
+// the phone's Back button closes popups, and asks before leaving a game
+let guarded=false;
+document.addEventListener("click",()=>{if(!guarded){history.pushState({hazard:1},"");guarded=true}},true);
+addEventListener("popstate",()=>{
+  guarded=false;
+  const stay=()=>{history.pushState({hazard:1},"");guarded=true};
+  if($("modal").style.display==="flex"){
+    if($("quitNo")){$("quitNo").click();return stay()}
+    for(const id of ["close","done","no","pback","exit"])if($(id)){$(id).click();return stay()}
+    if($("next")){if($("rquit"))askQuit();else $("next").click();return stay()}
+    if($("start")&&G){closeModal();return stay()}
+  }else if(G){
+    if(inTut)exitTut();else askQuit();
+    return stay();
+  }
+  history.back(); // nothing left to close, so leave
+});
+function askQuit(){
+  const open=$("modal").style.display==="flex",keep=open?[...$("box").childNodes]:null,summaryQuit=open&&$("rquit");
+  modal(`<h2 style="text-align:center">Are you sure you want to quit?</h2><p style="text-align:center">Your game will be saved.</p><div class="row mid"><button class="go" id="quitYes">Yes</button><button id="quitNo">No</button></div>`);
+  $("quitYes").onclick=e=>{e.stopPropagation();if(summaryQuit)summaryQuit.onclick(e);else saveAndQuit()};
+  $("quitNo").onclick=e=>{e.stopPropagation();if(keep)$("box").replaceChildren(...keep);else closeModal()};
+}
 document.addEventListener("click",e=>{
   unlockAudio();
   const b=e.target.closest("button");if(!b)return;
