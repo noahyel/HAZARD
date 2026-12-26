@@ -420,6 +420,18 @@ const sleep=ms=>{const id=gameId;return new Promise((res,rej)=>{
   const done=()=>{if(id!==gameId)return rej("stale");
     if(SPEED&&$("modal").style.display==="flex")return setTimeout(done,150);res()};
   setTimeout(done,ms*SPEED)})};
+// 10 seconds to reload, then the turn ends by itself; the clock holds while a menu is open or the app is in the background
+function countdown(p){
+  p.left=10000;let last=Date.now();
+  const t=setInterval(()=>{
+    const now=Date.now(),step=Math.min(now-last,250);last=now;
+    if(pending!==p)return clearInterval(t);
+    if(document.hidden||$("modal").style.display==="flex")return;
+    p.left-=step;
+    if(p.left<=0){clearInterval(t);return p.res(p.opts.find(o=>o.type==="skip"))}
+    const e=$("secs");if(e)e.textContent=`(${Math.ceil(p.left/1000)}s)`;
+  },100);
+}
 async function choose(i,opts,kind){
   if(!G.P[i].human){return botPick(i,opts)}
   const id=gameId;
@@ -433,7 +445,7 @@ async function choose(i,opts,kind){
     }
     sfx("turn");
   }
-  const o=await new Promise(res=>{pending={kind,opts,res:o=>{pending=null;G.sel=null;render();res(o)}};render()});
+  const o=await new Promise(res=>{pending={kind,opts,res:o=>{pending=null;G.sel=null;render();res(o)}};if(kind==="reload")countdown(pending);render()});
   if(id!==gameId)throw "stale";
   if(kind!=="drawn")rate(opts,o);
   return o;
@@ -631,7 +643,7 @@ function render(){
     if(pending.opts.some(o=>o.type==="draw"))act=`<button class="go" data-a="draw">${cards?"Draw instead":"Draw"}</button>`;
   }else if(k==="drawn")st="The card you drew can be played. Tap it.";
   else if(k==="target")st="Attack! Tap an opponent to give them a hazard card.";
-  else if(k==="reload"){st="Reload? Tap a Spade to put it under the Hazard Pile.";act='<button data-a="skip">End turn without reloading</button>'}
+  else if(k==="reload"){st="Reload? Tap a Spade to put it under the Hazard Pile.";act=`<button data-a="skip">End turn without reloading <span id="secs">(${Math.ceil(pending.left/1000)}s)</span></button>`}
   if(O.twotap&&pending&&G.sel)st=`Tap ${RN(+G.sel.slice(1))}${SUITS[G.sel[0]]} again to ${k==="reload"?"reload it":"play it"}.`;
   $("status").textContent=st;
   $("actions").innerHTML=act;
