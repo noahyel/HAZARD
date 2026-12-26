@@ -95,11 +95,16 @@ button.go{background:var(--org);border-color:var(--org);color:#111;font-weight:7
 #box .qref .row{margin:0;padding:10px 12px;justify-content:center}
 #box h2.res{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 #box h2.res b{white-space:nowrap}
+#box .row.mid{justify-content:center}
+#box .stack{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:12px}
+#box .stack button{width:210px}
+#box .stack hr{width:210px;border:0;border-top:1px solid #47605b;margin:12px 0}
+#table:empty{display:none}
 </style>
 </head>
 <body>
 <div id="app">
-  <header><h1>HAZARD</h1><button id="optBtn">⚙ Options</button><div class="hrow"><button id="newBtn">New game</button><button id="rulesBtn">Rulebook</button><button id="refBtn">Rules Quick Ref</button></div></header>
+  <header><h1>HAZARD</h1><button id="optBtn">⚙ Options</button><div class="hrow"><button id="newBtn">Main menu</button><button id="refBtn">Rules Quick Ref</button></div></header>
   <div id="opps"></div>
   <div id="table"></div>
   <div id="status" aria-live="polite"></div>
@@ -252,8 +257,42 @@ let G=null,pending=null,gameId=0;
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const topCard=()=>G.disc[G.disc.length-1];
 
+/* ---------- autosave (silent) ---------- */
+const SAVE="hazard-save-v1";
+let snap=null; // the game as it stood when the current turn began
+const pack=()=>JSON.stringify({G:{...G,dealt:null},log:[...$("log").children].slice(0,60).map(d=>d.textContent)});
+const writeSave=t=>{try{localStorage.setItem(SAVE,t)}catch(e){}};
+const clearSave=()=>{snap=null;try{localStorage.removeItem(SAVE)}catch(e){}};
+function readSave(){try{const d=JSON.parse(localStorage.getItem(SAVE));return d&&d.G&&d.G.P&&d.G.disc.length?d:null}catch(e){return null}}
+function clearTable(){["opps","table","status","actions","hand","score","log"].forEach(i=>$(i).innerHTML="")}
+function resumeGame(){
+  if(G)return closeModal();
+  const d=readSave();if(!d)return menu();
+  gameId++;pending=null;G=d.G;G.sel=null;
+  $("log").innerHTML="";
+  d.log.forEach(m=>{const e=document.createElement("div");e.textContent=m;$("log").append(e)});
+  closeModal();render();run(gameId,true);
+}
+function saveAndQuit(){
+  if(snap)writeSave(snap);
+  saveSkill();gameId++;pending=null;G=null;snap=null;
+  clearTable();closeModal();showSaved();
+}
+// the table after Save and Quit: a note on the status line, two buttons where Draw sits
+function showSaved(){
+  $("status").textContent="Game saved.";
+  $("actions").innerHTML='<button class="go" id="tResume">Resume</button><button class="go" id="tNew">New Game</button>';
+  $("tResume").onclick=resumeGame;
+  $("tNew").onclick=e=>{e.stopPropagation();confirmNew(startNew,closeModal)};
+}
+const startNew=()=>{if(O.players==="ask")pickPlayers();else{closeModal();newGame(+O.players)}};
+function confirmNew(go,cancel=menu){
+  modal(`<h2 style="text-align:center">Are you sure?</h2><p style="text-align:center">Your current game will be lost.</p><div class="row mid"><button class="go" id="yes">Yes</button><button id="no">No</button></div>`);
+  $("yes").onclick=e=>{e.stopPropagation();go()};
+  $("no").onclick=e=>{e.stopPropagation();cancel()};
+}
 function newGame(n){
-  saveSkill();gameId++;pending=null;
+  saveSkill();gameId++;pending=null;clearSave();
   const prev=loadSkill();
   const styles=shuffle(Object.keys(STYLES)),names=shuffle(BOTNAMES.slice());
   const P=[{name:"You",human:true,hand:[],score:0}];
@@ -530,11 +569,14 @@ async function endOfTurnChecks(){
     await sleep(900);
   }
 }
-async function run(id){
+async function run(id,resumed){
   try{
     for(;;){
-      deal();await dealAnim();say(`Round ${G.round}. ${G.cur===0?"You go":G.P[G.cur].name+" goes"} first.`);
+      if(!resumed){deal();snap=pack();await dealAnim();say(`Round ${G.round}. ${G.cur===0?"You go":G.P[G.cur].name+" goes"} first.`)}
+      resumed=false;
       while(G.winner===null&&G.turns<600){
+        snap=pack();
+        if(G.cur===0)writeSave(snap); // autosave just before your turn
         G.newTarget=null;G.turns++;
         await takeTurn(G.cur);
         if(id!==gameId)return;
@@ -554,7 +596,7 @@ async function run(id){
       await sleep(600);sfx(w===0?"win":"lose");
       await summary(w,pts,over);
       if(id!==gameId)return;
-      if(over){menu();return}
+      if(over){clearSave();G=null;clearTable();menu();return}
       // a slow game gets one offer to shorten it, after the third completed round
       if(++G.finished===3&&G.P.every(q=>q.score<20)){
         const yes=await askShorter();
@@ -620,16 +662,20 @@ function askShorter(){
     $("no").onclick=()=>{closeModal();res(false)};
   });
 }
+function pickPlayers(){
+  modal(`<h2>New game</h2><p style="text-align:center">How many players?</p><div class="row mid"><button class="go" data-n="3">3 players</button><button class="go" data-n="4">4 players</button></div><div class="row mid"><button id="pback">Back</button></div>`);
+  $("box").querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>{closeModal();newGame(+b.dataset.n)});
+  $("pback").onclick=e=>{e.stopPropagation();if($("tNew"))closeModal();else menu()};
+}
 function menu(){
   const p=loadSkill();
   const level=O.difficulty!=="dynamic"?`Difficulty is set to <b>${O.difficulty}</b>.`:p?`Opponents will match your last game: <b>${tier(p.s)}</b>.`:"Your first game is at a middle level. Later games match how you play.";
-  const start=O.players==="ask"?`<button class="go" data-n="3">3 players</button><button class="go" data-n="4">4 players</button>`:`<button class="go" data-n="${O.players}">Start ${O.players}-player game</button>`;
-  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${GOAL} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="row">${start}<button id="mopt">Options</button><button id="r2">Rulebook</button><button id="r3">Rules Quick Ref</button>${G?'<button id="keep">Keep playing</button>':""}</div>`);
-  if(G)$("keep").onclick=closeModal;
-  $("box").querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>{closeModal();newGame(+b.dataset.n)});
+  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${GOAL} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="stack">${G||readSave()?'<button id="keep">Resume</button>':""}<button id="r2">Rules</button><hr><button id="mopt">Options</button><hr>${G?'<button id="squit">Save and Quit</button>':""}<button class="go" id="start">New Game</button></div>`);
+  if($("keep"))$("keep").onclick=resumeGame;
+  if($("squit"))$("squit").onclick=e=>{e.stopPropagation();saveAndQuit()};
+  $("start").onclick=e=>{e.stopPropagation();if(G||readSave())confirmNew(startNew);else startNew()};
   $("mopt").onclick=e=>{e.stopPropagation();options_(menu)};
   $("r2").onclick=()=>rules(menu);
-  $("r3").onclick=()=>quickRef();
 }
 function options_(back){
   const row=(title,note,ctl)=>`<div class="opt"><div>${title}${note?`<small>${note}</small>`:""}</div>${ctl}</div>`;
@@ -741,7 +787,6 @@ document.addEventListener("click",e=>{
   unlockAudio();
   const b=e.target.closest("button");if(!b)return;
   if(b.id==="optBtn")return options_();
-  if(b.id==="rulesBtn")return rules();
   if(b.id==="refBtn")return quickRef();
   if(b.id==="newBtn"){saveSkill();return menu()}
   if(!pending)return;
