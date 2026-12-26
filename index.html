@@ -100,11 +100,17 @@ button.go{background:var(--org);border-color:var(--org);color:#111;font-weight:7
 #box .stack button{width:210px}
 #box .stack hr{width:210px;border:0;border-top:1px solid #47605b;margin:12px 0}
 #table:empty{display:none}
+#coach:empty{display:none}
+#coach{border:2px solid var(--org);border-radius:12px;padding:10px 12px;text-align:center}
+#coach small{color:var(--dim)}
+#coach p{margin:4px 0}
+#coach button{margin-top:6px}
 </style>
 </head>
 <body>
 <div id="app">
   <header><h1>HAZARD</h1><button id="optBtn">⚙ Options</button><div class="hrow"><button id="newBtn">Main menu</button><button id="refBtn">Rules Quick Ref</button></div></header>
+  <div id="coach"></div>
   <div id="opps"></div>
   <div id="table"></div>
   <div id="status" aria-live="polite"></div>
@@ -234,7 +240,7 @@ function sfx(n,sec){if(!O.anim&&(n==="slide"||n==="land"||n==="shuffle"))return;
 const KEY="hazard-skill-v1";
 function loadSkill(){try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&typeof v.s==="number")return v}catch(e){}return null}
 function saveSkill(){
-  if(!G||G.dec.n<5)return;
+  if(inTut||!G||G.dec.n<5)return; // lessons never count toward your rating
   const s=(G.dec.got+1)/(G.dec.max+2); // small pull toward the middle
   const v=Math.max(.05,Math.min(1,s));
   try{localStorage.setItem(KEY,JSON.stringify({s:v,n:G.dec.n}))}catch(e){}
@@ -253,7 +259,7 @@ const STYLES={
 const BOTNAMES=["Vex","Mara","Dutch","Juno","Remy","Sable"];
 
 /* ---------- state ---------- */
-let G=null,pending=null,gameId=0;
+let G=null,pending=null,gameId=0,inTut=false;
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const topCard=()=>G.disc[G.disc.length-1];
 
@@ -292,6 +298,7 @@ function confirmNew(go,cancel=menu){
   $("no").onclick=e=>{e.stopPropagation();cancel()};
 }
 function newGame(n){
+  leaveTut();
   saveSkill();gameId++;pending=null;clearSave();
   const prev=loadSkill();
   const styles=shuffle(Object.keys(STYLES)),names=shuffle(BOTNAMES.slice());
@@ -689,12 +696,14 @@ function pickPlayers(){
 function menu(){
   const p=loadSkill();
   const level=O.difficulty!=="dynamic"?`Difficulty is set to <b>${O.difficulty}</b>.`:p?`Opponents will match your last game: <b>${tier(p.s)}</b>.`:"Your first game is at a middle level. Later games match how you play.";
-  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${GOAL} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="stack">${G||readSave()?'<button id="keep">Resume</button>':""}<button id="r2">Rules</button><hr><button id="mopt">Options</button><hr>${G?'<button id="squit">Save and Quit</button>':""}<button class="go" id="start">New Game</button></div>`);
+  modal(`<h2>Hazard</h2><p>Empty your hand first. First to ${GOAL} points wins.</p><p>${level} Their styles are shuffled and revealed when the game ends.</p><div class="stack">${G||readSave()?'<button id="keep">Resume</button>':""}<button id="r2">Rules</button>${inTut?'<button id="xt">Exit Tutorial</button>':'<button id="tb">Tutorial</button>'}<hr><button id="mopt">Options</button><hr>${G&&!inTut?'<button id="squit">Save and Quit</button>':""}<button class="go" id="start">New Game</button></div>`);
   if($("keep"))$("keep").onclick=resumeGame;
   if($("squit"))$("squit").onclick=e=>{e.stopPropagation();saveAndQuit()};
-  $("start").onclick=e=>{e.stopPropagation();if(G||readSave())confirmNew(startNew);else startNew()};
+  $("start").onclick=e=>{e.stopPropagation();if((G&&!inTut)||readSave())confirmNew(startNew);else startNew()};
   $("mopt").onclick=e=>{e.stopPropagation();options_(menu)};
   $("r2").onclick=()=>rules(menu);
+  if($("tb"))$("tb").onclick=e=>{e.stopPropagation();lessonList()};
+  if($("xt"))$("xt").onclick=e=>{e.stopPropagation();exitTut()};
 }
 function options_(back){
   const row=(title,note,ctl)=>`<div class="opt"><div>${title}${note?`<small>${note}</small>`:""}</div>${ctl}</div>`;
@@ -818,7 +827,136 @@ document.addEventListener("click",e=>{
   }
   if(o){if(o.c)keyBuzz();pending.res(o)}
 });
-menu();
+/* ---------- tutorial: preset hands, scripted opponents, the real game engine ---------- */
+const C=t=>t.split(" ").map(x=>({s:x.slice(-1),r:+x.slice(0,-1)}));
+const key=c=>c.r+c.s;
+function setTable({you,mara,juno,top,draw="",haz="",melt=false}){
+  const hands=[C(you),C(mara),C(juno)],t=C(top)[0],nd=draw?C(draw):[],nh=haz?C(haz):[];
+  const used=new Set(hands.flat().concat(t,nd,nh).map(key));
+  const clean=[],spades=[];
+  for(const s of "CDHS")for(let r=2;r<=14;r++)if(!used.has(r+s))(s==="S"?spades:clean).push({s,r});
+  shuffle(clean);shuffle(spades);
+  const P=["You","Mara","Juno"].map((name,i)=>({name,human:!i,style:Object.keys(STYLES)[0],hand:hands[i],score:0,skill:.5}));
+  // the last card of a pile is its top; "draw" and "haz" list the next cards first to last
+  G={difficulty:"normal",P,dealer:2,round:1,finished:0,goal:GOAL,dec:{n:0,got:0,max:0},log:[],prev:null,
+    haz:spades.concat(nh.slice().reverse()),
+    draw:melt?[]:clean.concat(nd.slice().reverse()),
+    disc:melt?nd.concat(t):[t],spare:melt?clean:[],
+    contain:false,emptied:melt,chal:null,wild:false,passes:0,lastTarget:null,newTarget:null,winner:null,turns:0,cur:0,dealt:null};
+  $("log").innerHTML="";G.msg="";render();
+}
+let current=0;
+const coach=(html,btn)=>{$("coach").innerHTML=`<small>Lesson ${current+1} of 4: ${LESSONS[current].title}</small><p>${html}</p>${btn?`<button class="go" id="nx">${btn}</button>`:""}`;window.scrollTo(0,0)};
+const tell=(html,btn="Next")=>new Promise(res=>{coach(html,btn);$("nx").onclick=e=>{e.stopPropagation();$("nx").remove();res()}});
+async function ask(html,kind,opts){
+  const id=gameId;coach(html);G.cur=0;
+  const o=await new Promise(res=>{pending={kind,opts,res:o=>{pending=null;G.sel=null;render();res(o)}};render()});
+  if(id!==gameId)throw "stale";
+  return o;
+}
+const held=t=>G.P[0].hand.find(c=>key(c)===t);
+const play=async(html,t,kind="turn")=>{const o=await ask(html,kind,[{type:"play",c:held(t)}]);await playCard(0,o.c)};
+const trading=async(html,t)=>{const o=await ask(html,"turn",[{type:"trade",c:held(t)}]);await trade(0,o.c)};
+async function turn(i){G.cur=i;G.msg=`${G.P[i].name} is thinking…`;render();await sleep(1000)}
+async function botPlay(i,t){await turn(i);await playCard(i,G.P[i].hand.find(c=>key(c)===t));await sleep(700)}
+async function botPass(i){await turn(i);await drawCards(i);await sleep(500);G.passes++;sfx("pass");say(`${G.P[i].name} passes.`);await sleep(700)}
+
+const LESSONS=[
+{title:"The basics",async run(){
+  setTable({you:"9H 5D 7C 4H",mara:"9C 8D 12H 3C 6S",juno:"5C 2D 11S 13C 6H",top:"7H",draw:"6D"});
+  await tell("Be the first to <b>empty your hand</b>. The face-up card in the middle tells you what you can play.");
+  await play("It's the 7♥. Play a card with the same <b>suit</b> or the same <b>rank</b>. Tap your 9♥, which shares the suit.","9H");
+  await botPlay(1,"9C");
+  await tell("Mara matched the <b>rank</b>: a 9 on your 9.");
+  await botPlay(2,"5C");
+  await play("Juno matched the suit. Now you match the rank: play your 5♦ on the 5♣.","5D");
+  await botPlay(1,"8D");await botPlay(2,"2D");
+  await ask("Nothing in your hand matches the 2♦. When you can't play, <b>draw</b> a card.","turn",[{type:"draw"}]);
+  await drawCards(0);
+  await play("You drew a 6♦, which matches. A card you just drew can be played right away.","6D","drawn");
+  await tell("That's the heart of it. If the card you draw doesn't fit, your turn simply ends.","Finish lesson");
+}},
+{title:"Spades and attacks",async run(){
+  setTable({you:"13D 8C 3H 10H",mara:"12D 9C 4C 7H",juno:"3D 5H 6C 2C",top:"6D",haz:"14S 3S"});
+  await tell("<b>Spades are Hazard cards.</b> They sit in their own pile, and you can't play them like normal cards. Clean (♥♣♦) face cards let you <b>attack</b> by giving a spade from the hazard pile to an opponent.");
+  const k=await ask("Play your K♦, a face card.","turn",[{type:"play",c:held("13D")}]);
+  coach("Now <b>tap an opponent</b> to give them a Spade.");
+  await playCard(0,k.c);
+  const victim=G.newTarget;
+  await tell(`${G.P[victim].name} now holds an extra card. The player attacked on the previous turn can't be targeted again right away.`);
+  G.lastTarget=2; // rules out Juno, so Mara's Queen can only attack you
+  await botPlay(1,"12D");
+  G.lastTarget=0;
+  await botPlay(2,"3D");
+  await tell("Mara attacked you, so you're holding the 3♠. There is one way to get rid of a Spade early: the <b>Discard Trade</b>.");
+  await trading("Your 3♠ matches the <b>rank</b> of the 3♦. Tap it: you play the Spade and take the 3♦ into your hand.","3S");
+  await botPlay(1,"9C");
+  await tell("A trade starts a <b>Rank Challenge</b>. Mara answered it with a 9, which beats your 3. The next lesson shows how that works.","Finish lesson");
+}},
+{title:"Challenges and Wild Phase",async run(){
+  setTable({you:"9H 4H 10S 6C",mara:"8S 5D 13C 2D",juno:"10H 3C 7D 11C",top:"8D",draw:"2C 3D 2H 3H"});
+  await tell("Watch Mara make a Discard Trade against you.");
+  await turn(1);await trade(1,G.P[1].hand.find(c=>key(c)==="8S"));await sleep(900);
+  await botPass(2);
+  await play("This Rank Challenge asks for a normal card of <b>8 or higher</b>, in any suit. Your 4♥ is too low, so play the 9♥.","9H");
+  await botPlay(2,"10H");
+  await trading("Now start your own. Tap your 10♠ to trade it for the 10♥.","10S");
+  await tell("Everyone else now needs a 10 or higher. (An Ace of Spades challenge can be answered with any normal card.)");
+  await botPass(1);await botPass(2);
+  G.cur=2;await endOfTurnChecks();
+  await play("Nobody could answer, so it's a <b>Wild Phase</b>: any normal card clears the pile. Play your 4♥.","4H");
+  await tell("The pile is back to normal: the next player matches your 4♥ by suit or rank.","Finish lesson");
+}},
+{title:"Meltdowns and reloads",async run(){
+  setTable({you:"4H 6S 2D",mara:"5H 9D 12C 3S",juno:"7H 10C 13D 4D",top:"8C",draw:"8H 3C 5D",melt:true});
+  await tell("Look at the Draw Pile: it's <b>empty</b>. Play goes on as normal until someone needs to draw.");
+  await ask("Nothing matches the 8♣, so you have to draw.","turn",[{type:"draw"}]);
+  await drawCards(0);
+  G.draw=G.spare;render(); // the rest of the old Discard Pile
+  await play("That's a <b>Meltdown Reset</b>: the Discard Pile became a new Draw Pile and you drew 3. Play the 8♥, which matches the 8♣.","8H","drawn");
+  while(held("6S")){
+    coach("Reloads are now <b>unlocked</b>. After a turn in which you played, you may put one Spade under the Hazard Pile. Tap your 6♠ before the 10 seconds run out.");
+    G.cur=0;await reload(0);
+    if(held("6S"))await tell("In a game, your turn would have ended there. Try again.","Try again");
+  }
+  await tell("Your 6♠ is gone without anyone having to take it. Reloading stays unlocked for the rest of the round.");
+  await tell("If <b>everyone</b> passes in a row, the game unsticks itself by turning up a new card. With an empty Draw Pile, that's a <b>Contained Meltdown</b>, which also unlocks reloads.");
+  await tell("Last thing: the round winner scores 1 point for each card left in the other hands, and the first to <b>40 points</b> wins.","Finish tutorial");
+}}];
+
+let tutBack=false; // was a real game on the table when the tutorial opened?
+function leaveTut(){
+  if(!inTut)return;
+  inTut=false;gameId++;pending=null;G=null;snap=null;clearTable();$("coach").innerHTML="";
+}
+const exitTut=()=>{if(!inTut&&G)return closeModal(); // no lesson started: the game is still there
+  const game=tutBack;tutBack=false;leaveTut();if(game)resumeGame();else menu()};
+async function startLesson(n){
+  if(!inTut){tutBack=!!(G&&snap);if(tutBack)writeSave(snap)} // keep a real game safe before the lesson replaces the table
+  inTut=true;gameId++;pending=null;current=n;closeModal();
+  try{
+    await LESSONS[n].run();
+    const last=n===LESSONS.length-1;
+    modal(`<h2 style="text-align:center">${last?"Tutorial complete":"Lesson complete"}</h2><div class="stack">${last?"":`<button class="go" id="on">Next: ${LESSONS[n+1].title}</button>`}<button id="again">Replay this lesson</button><button id="list">All lessons</button><button id="exit">Exit</button></div>`);
+    $("exit").onclick=e=>{e.stopPropagation();exitTut()};
+    if(!last)$("on").onclick=e=>{e.stopPropagation();startLesson(n+1)};
+    $("again").onclick=e=>{e.stopPropagation();startLesson(n)};
+    $("list").onclick=e=>{e.stopPropagation();lessonList()};
+  }catch(e){if(e!=="stale")throw e}
+}
+function lessonList(){
+  modal(`<h2 style="text-align:center">Tutorial</h2><div class="stack">${LESSONS.map((l,i)=>`<button data-l="${i}">${i+1}. ${l.title}</button>`).join("")}<button id="exit">Exit</button></div>`);
+  $("exit").onclick=e=>{e.stopPropagation();exitTut()};
+  $("box").querySelectorAll("[data-l]").forEach(b=>b.onclick=e=>{e.stopPropagation();startLesson(+b.dataset.l)});
+}
+function firstVisit(){
+  let seen=false;try{seen=!!localStorage.getItem("hazard-tut-seen");localStorage.setItem("hazard-tut-seen","1")}catch(e){}
+  if(seen)return menu();
+  modal(`<h2 style="text-align:center">New to Hazard?</h2><p style="text-align:center">A short tutorial shows you how to play.</p><div class="stack"><button class="go" id="yes">Start tutorial</button><button id="no">Skip</button></div>`);
+  $("yes").onclick=e=>{e.stopPropagation();startLesson(0)};
+  $("no").onclick=e=>{e.stopPropagation();menu()};
+}
+firstVisit();
 </script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
 </body>
